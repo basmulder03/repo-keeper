@@ -98,11 +98,18 @@ func cfgFor(repos ...string) string {
 
 func start(t *testing.T, e *gitxtest.Env, cfg string) *rig {
 	t.Helper()
+	return startWith(t, e, cfg, func(*Daemon) {})
+}
+
+// startWith is start with a hook that adjusts the daemon before it runs.
+func startWith(t *testing.T, e *gitxtest.Env, cfg string, opt func(*Daemon)) *rig {
+	t.Helper()
 	dir := t.TempDir()
 	r := &rig{e: e, clk: clock.NewFake(time.Now()), cfgPath: filepath.Join(dir, "config.toml"), done: make(chan error, 1)}
 	writeCfg(t, r.cfgPath, cfg)
 	r.secrets = &secrets.Mem{}
 	r.d = &Daemon{ConfigPath: r.cfgPath, StateDir: filepath.Join(dir, "state"), Runner: e.R, Clock: r.clk, Tick: time.Minute, AllowLocalCloneURLs: true, Secrets: r.secrets}
+	opt(r.d)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go func() { r.done <- r.d.Run(ctx) }()

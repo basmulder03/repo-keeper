@@ -45,7 +45,7 @@
 | `paths` | Per-user state locations |
 | `gitxtest` | Test fixtures: isolated bare origin + clones |
 | `cleanup` | Pure safety predicate + executor + trash/restore |
-| `sched` | Tick loop, bounded worker pool, pure `Next()` retry/backoff policy, quiet hours, manual trigger; run-once-after-sleep falls out of rescheduling from `now` |
+| `sched` | Tick loop, bounded worker pool, pure `Next()` retry/backoff policy, quiet hours, manual trigger; run-once-after-sleep falls out of rescheduling from `now`. Scheduled jobs get 20 min, manual ones 6 h; a clone that outlives its limit is *held* (no automatic retries) until a manual sync |
 | `store` | SQLite (WAL, forward-only migrations, schema-version guard): repos, runs (50/repo), events (ring of 2000) |
 | `instance` | Single-instance OS file lock (flock / exclusive-share handle), released automatically on crash |
 | `daemon` | Wiring: lock → store → config → limiter → scheduler; per-repo job (limiter permit → `syncer` → classify → record); config poll/reload |

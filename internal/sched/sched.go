@@ -43,8 +43,10 @@ type Scheduler struct {
 	Log        *slog.Logger
 	Tick       time.Duration // how often to look for due repos (default 30s)
 	Workers    int           // parallel jobs (default 4)
-	JobTimeout time.Duration // per job (default 20m)
-	Jitter     func() float64
+	JobTimeout time.Duration // per scheduled job (default 20m)
+	// ManualTimeout bounds a job a person started with TriggerNow (default 6h), so a held repo can finish.
+	ManualTimeout time.Duration
+	Jitter        func() float64
 	// Quiet reports whether scheduled (not manual) syncs are paused at t.
 	Quiet func(t time.Time) bool
 
@@ -66,6 +68,9 @@ func (s *Scheduler) init() {
 		}
 		if s.JobTimeout <= 0 {
 			s.JobTimeout = 20 * time.Minute
+		}
+		if s.ManualTimeout <= 0 {
+			s.ManualTimeout = 6 * time.Hour
 		}
 		if s.Jitter == nil {
 			s.Jitter = rand.Float64
@@ -141,7 +146,7 @@ func (s *Scheduler) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.runOne(ctx, r)
+			s.runOne(ctx, r, forced)
 			s.mu.Lock()
 			delete(s.inflight, r.ID)
 			s.mu.Unlock()
@@ -153,8 +158,12 @@ func (s *Scheduler) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-func (s *Scheduler) runOne(ctx context.Context, r store.Repo) {
-	jctx, cancel := context.WithTimeout(ctx, s.JobTimeout)
+func (s *Scheduler) runOne(ctx context.Context, r store.Repo, manual bool) {
+	limit := s.JobTimeout
+	if manual {
+		limit = s.ManualTimeout
+	}
+	jctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	res := s.Job(jctx, r)
 	if ctx.Err() != nil {

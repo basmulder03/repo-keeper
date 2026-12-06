@@ -245,6 +245,9 @@ func until(t time.Time) string {
 	if t.IsZero() {
 		return "-"
 	}
+	if !t.Before(store.Held) {
+		return "manual only"
+	}
 	if d := time.Until(t); d > 0 {
 		return "in " + d.Round(time.Second).String()
 	}
