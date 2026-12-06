@@ -74,6 +74,9 @@ func stamp(t time.Time) string {
 	if t.IsZero() {
 		return "\u2014"
 	}
+	if !t.Before(store.Held) {
+		return "on hold"
+	}
 	return t.Local().Format("2006-01-02 15:04:05")
 }
 
@@ -97,6 +100,9 @@ func until(t time.Time) string {
 	if t.IsZero() {
 		return "\u2014"
 	}
+	if !t.Before(store.Held) {
+		return "manual only"
+	}
 	d := time.Until(t)
 	switch {
 	case d <= 0:
@@ -114,6 +120,8 @@ func statusOf(r store.Repo) [2]string {
 	switch {
 	case r.Missing:
 		return [2]string{"muted", "no longer listed upstream"}
+	case r.OnHold():
+		return [2]string{"err", "on hold: " + r.LastReason + ", sync manually"}
 	case r.NeedsAttention:
 		return [2]string{"err", "needs attention"}
 	case r.LastStatus == "":

@@ -311,3 +311,59 @@ func TestScheduler_ConcurrentInit_NoRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestNext_Held_NeverScheduledAndFlagged(t *testing.T) {
+	d := Next(t0, time.Hour, 1, Held, time.Time{}, 0.5)
+	if !d.Next.Equal(store.Held) || d.Failures != 2 || !d.Attention {
+		t.Fatalf("got %+v", d)
+	}
+}
+
+func TestRun_HeldJob_StaysOutOfRotationUntilManualSyncWithLongerLimit(t *testing.T) {
+	var held atomic.Bool
+	held.Store(true)
+	limits := make(chan time.Duration, 10)
+	r := newRig(t, 1, func(store.Repo) Result {
+		if held.Load() {
+			return Result{Run: store.Run{Status: "failed", Reason: "clone-timeout", Error: "too slow"}, Kind: Held}
+		}
+		return okResult(store.Repo{})
+	})
+	r.sc.JobTimeout, r.sc.ManualTimeout = time.Minute, 3*time.Hour
+	job := r.sc.Job
+	r.sc.Job = func(ctx context.Context, repo store.Repo) Result {
+		dl, _ := ctx.Deadline()
+		limits <- time.Until(dl)
+		return job(ctx, repo)
+	}
+	_ = r.s.SyncRepos(t.Context(), []store.Spec{{Path: "/a", Remote: "o", Interval: time.Hour}}, func(int) time.Time { return t0 })
+	defer r.start(t)()
+	r.wait(t, 1)
+	r.settle(t)
+	if l := <-limits; l > time.Minute {
+		t.Fatalf("scheduled run got limit %v, want the job limit", l)
+	}
+	repos, _ := r.s.ListRepos(t.Context())
+	if !repos[0].OnHold() || !repos[0].NeedsAttention || repos[0].LastReason != "clone-timeout" {
+		t.Fatalf("repo=%+v", repos[0])
+	}
+
+	r.clk.Advance(30 * 24 * time.Hour)
+	if due, _ := r.s.Due(t.Context(), r.clk.Now(), 10); len(due) != 0 {
+		t.Fatalf("held repo is due a month later: %+v", due)
+	}
+
+	held.Store(false)
+	if err := r.sc.TriggerNow(t.Context(), repos[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, 1)
+	r.settle(t)
+	if l := <-limits; l <= time.Hour {
+		t.Fatalf("manual run got limit %v, want the manual limit", l)
+	}
+	repos, _ = r.s.ListRepos(t.Context())
+	if repos[0].OnHold() || repos[0].NeedsAttention || repos[0].Failures != 0 {
+		t.Fatalf("manual success must put the repo back in rotation: %+v", repos[0])
+	}
+}

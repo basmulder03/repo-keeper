@@ -74,6 +74,7 @@ Safeguards you can rely on: never the default or current branch, never a branch 
 | Want it to stop | `systemctl --user stop repo-keeper` (or Ctrl-C); pause from the tray/`/api/pause`; remove the `[[account]]`/`[[repo]]` blocks. Clones are never deleted by repo-keeper |
 | Token leaked/rotated | `repo-keeper accounts rm <name>`, revoke it at the provider, add a new one |
 | A repo is stuck "needs attention" | The repo page shows the reason (`unsafe-config`, `path-occupied`, auth, rate limit...); fix it and press **Sync now** |
+| A repo is "on hold: clone-timeout" | Its first clone (usually a very large repository, such as a fork of `winget-pkgs`) did not finish within the 20-minute job limit, so it is no longer retried automatically. Press **Sync now** to clone it with a 6-hour limit, or exclude it |
 | Totally reset | stop the daemon, delete `~/.local/state/repo-keeper` (state and audit journal) and the config; your clones remain |
 
 ## 6. Reporting what you find
