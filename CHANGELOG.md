@@ -2,6 +2,11 @@
 
 All notable changes are listed here. Versions follow [SemVer](https://semver.org); `0.x` means the configuration file, CLI and UI may still change between releases (breaking changes are called out).
 
+## Unreleased
+
+### Fixed
+- **A very large repository (for example a fork of `winget-pkgs`) was never cloned, and was downloaded again and again.** A first clone that did not finish within the 20-minute job limit was killed, its partial clone removed, and the whole download retried a few minutes later. Such a repository is now put *on hold*: it is flagged with reason `clone-timeout` and a message that says why, and it is not retried automatically. **Sync now** clones it with a 6-hour limit and puts it back in rotation (#88).
+
 ## 0.1.0-beta.14
 
 ### Security

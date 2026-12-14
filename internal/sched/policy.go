@@ -2,7 +2,11 @@
 
 package sched
 
-import "time"
+import (
+	"time"
+
+	"github.com/basmulder03/repo-keeper/internal/store"
+)
 
 // Kind classifies a finished job for scheduling purposes.
 type Kind uint8
@@ -14,6 +18,7 @@ const (
 	Transient               // network/remote hiccup: back off
 	RateLimited             // remote throttled us: wait until RetryAt
 	NeedsUser               // auth/config problem a human must fix: slow retries, flag it
+	Held                    // cannot finish unattended (clone outlived the job limit): no automatic retries, flag it
 )
 
 const (
@@ -54,6 +59,8 @@ func Next(now time.Time, interval time.Duration, failures int, k Kind, retryAt t
 			wait = interval
 		}
 		return Decision{Next: now.Add(wait), Failures: failures + 1, Attention: true}
+	case Held:
+		return Decision{Next: store.Held, Failures: failures + 1, Attention: true}
 	default: // Transient
 		f := failures + 1
 		wait := transientBase
