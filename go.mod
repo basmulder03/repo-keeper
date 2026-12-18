@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	fyne.io/systray v1.12.2
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	modernc.org/sqlite v1.63.0
 )
 
