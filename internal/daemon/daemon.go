@@ -52,6 +52,8 @@ type Daemon struct {
 	Log        *slog.Logger
 	// Tick overrides the scheduler poll interval (tests).
 	Tick time.Duration
+	// JobTimeout overrides the scheduled-job time limit (tests); manual syncs keep their own longer limit.
+	JobTimeout time.Duration
 	// UpdateAPI overrides the GitHub API root of the release check (tests only).
 	UpdateAPI string
 	// NoUI disables the web interface; EphemeralUI binds any free port instead of the configured one (tests).
@@ -203,7 +205,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.loadAccountState(ctx)
 
 	d.Sched = &sched.Scheduler{
-		Store: st, Job: d.job, Clock: d.Clock, Log: d.Log, Tick: d.Tick, Workers: cfg.General.Concurrency,
+		Store: st, Job: d.job, Clock: d.Clock, Log: d.Log, Tick: d.Tick, Workers: cfg.General.Concurrency, JobTimeout: d.JobTimeout,
 		Quiet: func(t time.Time) bool { return d.live.Load().quiet.Contains(t) },
 	}
 	close(d.ready)
@@ -450,6 +452,10 @@ func (d *Daemon) clone(ctx context.Context, repo store.Repo, tg target, tok secr
 		return sched.Result{NoRecord: true, Kind: sched.Transient}
 	}
 	err = d.runner.Clone(ctx, repo.CloneURL, repo.Path, credFor(repo.CloneURL, gitUser, tg.acct.set.CAFile, tok), tg.acct.set.PartialClone)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		permit.Release(ratelimit.Response{Status: 200}) // too big for the time limit, not a sign the host is unhealthy
+		return cloneTimedOut(ctx, repo, started, d.Clock.Now())
+	}
 	res := syncer.Result{Status: syncer.OK}
 	if err != nil {
 		res = syncer.Result{Status: syncer.Failed, Reason: "clone", Err: err}
@@ -472,6 +478,20 @@ func (d *Daemon) clone(ctx context.Context, repo store.Repo, tg target, tok secr
 	}
 	d.event(ctx, "info", repo.ID, "cloned", repo.FullName)
 	return sched.Result{Kind: sched.Success, Run: run}
+}
+
+// cloneTimedOut takes a repo whose first clone outlived the job limit out of rotation: retrying would only
+// download the same gigabytes again and throw them away, so the next attempt waits for a manual sync.
+func cloneTimedOut(ctx context.Context, repo store.Repo, started, now time.Time) sched.Result {
+	limit := "the time limit"
+	if dl, ok := ctx.Deadline(); ok {
+		limit = dl.Sub(started).Round(time.Minute).String()
+	}
+	msg := fmt.Sprintf("clone of %s did not finish within %s (the repository is probably very large) and the partial clone was removed; "+
+		"it is no longer cloned automatically: use Sync now to clone it with a longer limit, or exclude it", repo.FullName, limit)
+	return sched.Result{Kind: sched.Held, Run: store.Run{
+		Started: started, Finished: now, Status: string(syncer.Failed), Reason: "clone-timeout", Error: msg,
+	}}
 }
 
 func isLoopbackHost(h string) bool {

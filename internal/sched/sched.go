@@ -43,8 +43,10 @@ type Scheduler struct {
 	Log        *slog.Logger
 	Tick       time.Duration // how often to look for due repos (default 30s)
 	Workers    int           // parallel jobs (default 4)
-	JobTimeout time.Duration // per job (default 20m)
-	Jitter     func() float64
+	JobTimeout time.Duration // per scheduled job (default 20m)
+	// ManualTimeout bounds a job a person started with TriggerNow (default 6h), so a held repo can finish.
+	ManualTimeout time.Duration
+	Jitter        func() float64
 	// Quiet reports whether scheduled (not manual) syncs are paused at t.
 	Quiet func(t time.Time) bool
 
@@ -67,6 +69,9 @@ func (s *Scheduler) init() {
 		if s.JobTimeout <= 0 {
 			s.JobTimeout = 20 * time.Minute
 		}
+		if s.ManualTimeout <= 0 {
+			s.ManualTimeout = 6 * time.Hour
+		}
 		if s.Jitter == nil {
 			s.Jitter = rand.Float64
 		}
@@ -83,12 +88,21 @@ func (s *Scheduler) init() {
 
 // TriggerNow makes a repo due immediately and bypasses quiet hours (rate limits still apply).
 func (s *Scheduler) TriggerNow(ctx context.Context, id int64) error {
+	return s.trigger(ctx, id, true)
+}
+
+// TriggerBulk is TriggerNow for "sync all": bypasses quiet hours but keeps the scheduled job limit.
+func (s *Scheduler) TriggerBulk(ctx context.Context, id int64) error {
+	return s.trigger(ctx, id, false)
+}
+
+func (s *Scheduler) trigger(ctx context.Context, id int64, long bool) error {
 	s.init()
 	if err := s.Store.Defer(ctx, id, s.Clock.Now()); err != nil {
 		return err
 	}
 	s.mu.Lock()
-	s.forced[id] = true
+	s.forced[id] = long || s.forced[id] // presence = manual, value = long limit
 	s.mu.Unlock()
 	select {
 	case s.wake <- struct{}{}:
@@ -125,7 +139,8 @@ func (s *Scheduler) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 	quiet := s.paused.Load() || (s.Quiet != nil && s.Quiet(now)) // paused and quiet hours both stop scheduled work only
 	for _, r := range due {
 		s.mu.Lock()
-		busy, forced := s.inflight[r.ID], s.forced[r.ID]
+		long, forced := s.forced[r.ID]
+		busy := s.inflight[r.ID]
 		full := len(s.inflight) >= s.Workers
 		if busy || full || (quiet && !forced) {
 			s.mu.Unlock()
@@ -141,7 +156,7 @@ func (s *Scheduler) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.runOne(ctx, r)
+			s.runOne(ctx, r, forced, long)
 			s.mu.Lock()
 			delete(s.inflight, r.ID)
 			s.mu.Unlock()
@@ -153,8 +168,12 @@ func (s *Scheduler) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-func (s *Scheduler) runOne(ctx context.Context, r store.Repo) {
-	jctx, cancel := context.WithTimeout(ctx, s.JobTimeout)
+func (s *Scheduler) runOne(ctx context.Context, r store.Repo, forced, long bool) {
+	limit := s.JobTimeout
+	if long {
+		limit = s.ManualTimeout
+	}
+	jctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	res := s.Job(jctx, r)
 	if ctx.Err() != nil {
@@ -166,6 +185,11 @@ func (s *Scheduler) runOne(ctx context.Context, r store.Repo) {
 	defer bcancel()
 
 	if res.NoRecord {
+		if forced { // never ran (host busy or cooling down): the retry is still the person's sync
+			s.mu.Lock()
+			s.forced[r.ID] = long || s.forced[r.ID]
+			s.mu.Unlock()
+		}
 		d := Next(now, r.Interval, r.Failures, res.Kind, res.RetryAt, s.Jitter())
 		if err := s.Store.Defer(bctx, r.ID, d.Next); err != nil {
 			s.Log.Error("scheduler: defer", "repo", r.Path, "err", err)

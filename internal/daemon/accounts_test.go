@@ -518,3 +518,39 @@ func TestDaemon_PrivateCA_AccountTrustsOnlyItsConfiguredBundle(t *testing.T) {
 	r2 := start(t, e2, acctCfg(filepath.Join(t.TempDir(), "code2"), srv.URL, tokenFile(t), fmt.Sprintf("ca_file = %q", caPath)))
 	r2.waitFor(t, "clone via private CA", func() bool { rs := r2.repos(t); return len(rs) == 1 && rs[0].LastReason == "cloned" })
 }
+
+func TestDaemon_CloneTimesOut_HeldUntilSyncNowThenCloned(t *testing.T) {
+	e := gitxtest.New(t)
+	gh := &fakeGH{}
+	srv := httptest.NewServer(gh)
+	defer srv.Close()
+	fork := ghRepo("octo/winget-pkgs", e.Origin, false)
+	fork["fork"] = true
+	gh.set(fork)
+	root := filepath.Join(t.TempDir(), "code")
+	r := startWith(t, e, acctCfg(root, srv.URL, tokenFile(t), ""), func(d *Daemon) {
+		d.JobTimeout = time.Nanosecond // every scheduled clone runs out of time
+	})
+	r.waitFor(t, "clone held", func() bool { rs := r.repos(t); return len(rs) == 1 && rs[0].OnHold() })
+	rs := r.repos(t)
+	if !rs[0].NeedsAttention || rs[0].LastReason != "clone-timeout" || !strings.Contains(rs[0].LastError, "Sync now") {
+		t.Fatalf("the hold must say why and what to do: %+v", rs[0])
+	}
+	if _, err := os.Lstat(rs[0].Path); err == nil {
+		t.Fatal("a partial clone was left behind")
+	}
+
+	r.advance(7 * 24 * time.Hour)
+	if due, _ := r.d.Store.Due(context.Background(), r.clk.Now(), 10); len(due) != 0 {
+		t.Fatal("a held repo was scheduled again")
+	}
+
+	if err := (uiBackend{r.d}).SyncNow(context.Background(), rs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.waitFor(t, "manual clone", func() bool { rs := r.repos(t); return len(rs) == 1 && rs[0].LastReason == "cloned" })
+	rs = r.repos(t)
+	if rs[0].OnHold() || rs[0].NeedsAttention || !isGitRepo(rs[0].Path) {
+		t.Fatalf("a manual clone must put the repo back in rotation: %+v", rs[0])
+	}
+}

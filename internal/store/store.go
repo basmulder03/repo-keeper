@@ -183,6 +183,12 @@ type Repo struct {
 	Archived       bool
 }
 
+// Held is the next-sync time of a repo taken out of rotation: the scheduler never reaches it, only a manual sync runs it.
+var Held = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
+
+// OnHold reports whether r waits for a manual sync instead of being scheduled.
+func (r Repo) OnHold() bool { return !r.NextSync.IsZero() && !r.NextSync.Before(Held) }
+
 // Spec is the desired configuration of one repo.
 type Spec struct {
 	Path     string
