@@ -7,6 +7,9 @@ All notable changes are listed here. Versions follow [SemVer](https://semver.org
 ### Changed
 - **A renamed or changed default branch is now followed locally**: the new branch is created, and a clean checkout of the old default with no local-only commits is switched to it. The old branch is left alone (#90).
 
+### Security
+- Built with Go 1.26.12, which fixes GO-2026-7052 and the other `net/http` advisories govulncheck reports for 1.26.11.
+
 ## 0.1.0-beta.14
 
 ### Security
