@@ -98,7 +98,8 @@ preflight: refuse if in-progress op (rebase/merge/cherry-pick/bisect), index.loc
 detect default branch D:
     remote HEAD via `ls-remote --symref origin HEAD` (cheap, no API)
     fallback provider.DefaultBranch(); fallback origin/HEAD; fallback main|master
-    if changed vs stored → update refs/remotes/origin/HEAD, emit event
+    if changed vs origin/HEAD → create local D; switch to it if the old default is checked out, clean and
+      has nothing local-only; only then update origin/HEAD (else report and retry next run)
 ls-remote refs unchanged since last run? ─▶ skip fetch (FR-R3)
 git fetch --prune --no-tags(configurable) origin
 fast-forward D:
