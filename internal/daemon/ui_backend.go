@@ -212,7 +212,10 @@ func (b uiBackend) SyncAll(ctx context.Context) error {
 		return err
 	}
 	for _, r := range repos {
-		if err := b.d.Sched.TriggerNow(ctx, r.ID); err != nil {
+		if r.OnHold() {
+			continue // held repos need a deliberate Sync now
+		}
+		if err := b.d.Sched.TriggerBulk(ctx, r.ID); err != nil {
 			return err
 		}
 	}

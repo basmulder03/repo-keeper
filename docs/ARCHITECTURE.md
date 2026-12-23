@@ -45,7 +45,7 @@
 | `paths` | Per-user state locations |
 | `gitxtest` | Test fixtures: isolated bare origin + clones |
 | `cleanup` | Pure safety predicate + executor + trash/restore |
-| `sched` | Tick loop, bounded worker pool, pure `Next()` retry/backoff policy, quiet hours, manual trigger; run-once-after-sleep falls out of rescheduling from `now` |
+| `sched` | Tick loop, bounded worker pool, pure `Next()` retry/backoff policy, quiet hours, manual trigger; run-once-after-sleep falls out of rescheduling from `now`. Scheduled jobs get 20 min, single-repo manual ones 6 h ("sync all" keeps 20 min and skips held repos); a clone that outlives its limit is *held* (no automatic retries) until a manual sync |
 | `store` | SQLite (WAL, forward-only migrations, schema-version guard): repos, runs (50/repo), events (ring of 2000) |
 | `instance` | Single-instance OS file lock (flock / exclusive-share handle), released automatically on crash |
 | `daemon` | Wiring: lock → store → config → limiter → scheduler; per-repo job (limiter permit → `syncer` → classify → record); config poll/reload |
@@ -98,7 +98,8 @@ preflight: refuse if in-progress op (rebase/merge/cherry-pick/bisect), index.loc
 detect default branch D:
     remote HEAD via `ls-remote --symref origin HEAD` (cheap, no API)
     fallback provider.DefaultBranch(); fallback origin/HEAD; fallback main|master
-    if changed vs stored → update refs/remotes/origin/HEAD, emit event
+    if changed vs origin/HEAD → create local D; switch to it if the old default is checked out, clean and
+      has nothing local-only; only then update origin/HEAD (else report and retry next run)
 ls-remote refs unchanged since last run? ─▶ skip fetch (FR-R3)
 git fetch --prune --no-tags(configurable) origin
 fast-forward D:

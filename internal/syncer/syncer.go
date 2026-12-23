@@ -6,6 +6,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/basmulder03/repo-keeper/internal/audit"
 	"github.com/basmulder03/repo-keeper/internal/cleanup"
@@ -24,6 +25,8 @@ type Git interface {
 	Fetch(ctx context.Context, remote string, allBranches bool, branch string) error
 	IsAncestor(ctx context.Context, a, b string) (bool, error)
 	MergeFFOnly(ctx context.Context, target string) error
+	CreateBranch(ctx context.Context, name, start string) error
+	Switch(ctx context.Context, branch string) error
 }
 
 // Input configures one sync of one repository.
@@ -138,9 +141,6 @@ func Sync(ctx context.Context, in Input) Result {
 	}
 	res.DefaultBranch = def
 	if def != prevHead {
-		if err := g.SetOriginHead(ctx, remote, def); err != nil {
-			return fail("set-origin-head", err)
-		}
 		res.PrevDefault, res.DefaultChanged = prevHead, prevHead != ""
 	}
 
@@ -152,10 +152,30 @@ func Sync(ctx context.Context, in Input) Result {
 		return res
 	}
 
+	var blocked FF
+	if res.DefaultChanged {
+		if blocked, err = followDefault(ctx, g, remote, prevHead, def); err != nil {
+			res.Status, res.Reason, res.Err = Failed, "follow-default", err
+			return res
+		}
+		// the old default is never cleaned up in the run that notices the rename
+		in.Cleanup.Protected = append(slices.Clone(in.Cleanup.Protected), prevHead)
+	}
+	// While blocked, origin/HEAD keeps naming the old default so the next run tries again.
+	if def != prevHead && blocked == NotAttempted {
+		if err := g.SetOriginHead(ctx, remote, def); err != nil {
+			return fail("set-origin-head", err)
+		}
+	}
+
 	res.FF, err = fastForward(ctx, g, remote, def)
 	if err != nil {
 		res.Status, res.Reason, res.Err = Failed, "fast-forward", err
 		return res
+	}
+
+	if blocked != NotAttempted {
+		res.FF, res.Reason = blocked, "default-changed: still on "+prevHead
 	}
 
 	if in.Cleanup.Mode != cleanup.ModeOff && in.Cleanup.Mode != "" {
@@ -183,6 +203,43 @@ func probeDefault(ctx context.Context, g Git, remote string) string {
 		}
 	}
 	return ""
+}
+
+// followDefault creates the new default branch locally and moves a checkout of the old one onto it.
+// A non-empty FF says why the checkout had to stay put.
+func followDefault(ctx context.Context, g Git, remote, old, def string) (FF, error) {
+	remoteRef := "refs/remotes/" + remote + "/" + def
+	target, ok, err := g.RevParse(ctx, remoteRef)
+	if err != nil || !ok {
+		return SkippedNoRemote, err
+	}
+	if _, ok, err = g.RevParse(ctx, "refs/heads/"+def); err != nil {
+		return NotAttempted, err
+	}
+	if !ok {
+		if err := g.CreateBranch(ctx, def, remoteRef); err != nil {
+			return NotAttempted, err
+		}
+	}
+	current, _, err := g.CurrentBranch(ctx)
+	if err != nil || current != old {
+		return NotAttempted, err
+	}
+	local, ok, err := g.RevParse(ctx, "refs/heads/"+old)
+	if err != nil || !ok {
+		return NotAttempted, err
+	}
+	if merged, err := g.IsAncestor(ctx, local, target); err != nil || !merged {
+		return Diverged, err // local-only commits: the person decides
+	}
+	if dirty, err := g.Dirty(ctx, false); err != nil || dirty {
+		return SkippedDirty, err
+	}
+	wts, err := g.Worktrees(ctx)
+	if err != nil || wts[def] != "" {
+		return SkippedWorktree, err
+	}
+	return NotAttempted, g.Switch(ctx, def)
 }
 
 // fastForward moves the local default branch to the remote tip, never anything but forward.
