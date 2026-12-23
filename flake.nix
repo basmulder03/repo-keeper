@@ -30,7 +30,7 @@
           pname = "repo-keeper";
           inherit version;
           src = ./.;
-          vendorHash = "sha256-IbW7398YZsKe1VaSIDOrMqWBCzqtldAMGI2R053XVoY=";
+          vendorHash = "sha256-HWbdWdV/xPyUsKN6W0UE4ojfRoyIo9dkRFr+MutPALA=";
           env.CGO_ENABLED = 0;
           subPackages = [ "cmd/repo-keeper" "cmd/repo-keeper-tray" ];
           ldflags = [ "-s" "-w" "-X main.version=${version}" "-X main.commit=${self.shortRev or self.dirtyShortRev or "dev"}" ];
