@@ -1,12 +1,12 @@
 module github.com/basmulder03/repo-keeper
 
-go 1.26.11
+go 1.26.12
 
 require (
 	fyne.io/systray v1.12.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/zalando/go-keyring v0.2.8
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (

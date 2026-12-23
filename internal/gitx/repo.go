@@ -239,6 +239,18 @@ func (g *Repo) MergeFFOnly(ctx context.Context, target string) error {
 	return err
 }
 
+// CreateBranch creates a local branch tracking the remote ref start; it fails if the branch exists.
+func (g *Repo) CreateBranch(ctx context.Context, name, start string) error {
+	_, err := g.run(ctx, "branch", "--track", "--", name, start)
+	return err
+}
+
+// Switch checks out an existing local branch; git refuses rather than overwrite files.
+func (g *Repo) Switch(ctx context.Context, branch string) error {
+	_, err := g.run(ctx, "switch", "--no-guess", "--", branch)
+	return err
+}
+
 // UpdateRef moves ref to sha only if it currently equals old ("" = must not exist).
 func (g *Repo) UpdateRef(ctx context.Context, ref, sha, old string) error {
 	if old == "" {

@@ -33,7 +33,7 @@ Priority: **M** must (v1.0), **S** should, **C** could (post-1.0). Each requirem
 |---|---|---|
 | FR-S1 | M | Clone missing repos into a tree `<root>/<provider>/<namespace…>/<repo>`; namespace has **N levels** (GitHub owner; GitLab nested groups; Azure DevOps org/project; Bitbucket workspace/project). Template configurable. |
 | FR-S2 | M | Periodic `fetch --prune` of all remotes, per-repo interval with jitter. |
-| FR-S3 | M | Auto-detect default branch from remote (`ls-remote --symref` / API), re-check each cycle, handle rename (`master`→`main`). |
+| FR-S3 | M | Auto-detect default branch from remote (`ls-remote --symref` / API), re-check each cycle, handle rename (`master`→`main`): create the new local branch and, if the old default is checked out, clean and has no local-only commits, switch to it (otherwise report and retry). |
 | FR-S4 | M | Update local default branch **fast-forward only**: if checked out and clean → `merge --ff-only`; if not checked out → `fetch origin main:main`; if diverged/dirty → skip and report. |
 | FR-S5 | M | Skip, never fail destructively, on: dirty tree, in-progress rebase/merge, detached HEAD, locked index, unreachable remote. |
 | FR-S6 | M | Fetch **all** remote branches by default; per-repo override to default-branch-only. |
