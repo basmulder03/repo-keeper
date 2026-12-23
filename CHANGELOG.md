@@ -2,6 +2,11 @@
 
 All notable changes are listed here. Versions follow [SemVer](https://semver.org); `0.x` means the configuration file, CLI and UI may still change between releases (breaking changes are called out).
 
+## Unreleased
+
+### Changed
+- **A renamed or changed default branch is now followed locally**: the new branch is created, and a clean checkout of the old default with no local-only commits is switched to it. The old branch is left alone (#90).
+
 ## 0.1.0-beta.14
 
 ### Security
