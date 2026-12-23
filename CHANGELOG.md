@@ -7,6 +7,9 @@ All notable changes are listed here. Versions follow [SemVer](https://semver.org
 ### Changed
 - **A renamed or changed default branch is now followed locally**: the new branch is created, and a clean checkout of the old default with no local-only commits is switched to it. The old branch is left alone (#90).
 
+### Fixed
+- **A very large repository (for example a fork of `winget-pkgs`) was never cloned, and was downloaded again and again.** A first clone that did not finish within the 20-minute job limit was killed, its partial clone removed, and the whole download retried a few minutes later. Such a repository is now put *on hold*: it is flagged with reason `clone-timeout` and a message that says why, and it is not retried automatically. **Sync now** clones it with a 6-hour limit and puts it back in rotation (#88).
+
 ### Security
 - Built with Go 1.26.12, which fixes GO-2026-7052 and the other `net/http` advisories govulncheck reports for 1.26.11.
 
