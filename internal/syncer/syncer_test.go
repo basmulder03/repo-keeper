@@ -141,8 +141,11 @@ func TestSync_DefaultBranchRenamed_DetectedAndOriginHeadUpdated(t *testing.T) {
 	if res.DefaultBranch != "trunk" || !res.DefaultChanged || res.PrevDefault != "main" {
 		t.Fatalf("res=%+v", res)
 	}
-	if res.FF != syncer.SkippedNoLocal {
-		t.Fatalf("no local trunk exists, must not be created implicitly: %+v", res)
+	if res.FF != syncer.UpToDate || e.Git(stale, "symbolic-ref", "--short", "HEAD") != "trunk" || e.Git(stale, "rev-parse", "HEAD") != want {
+		t.Fatalf("clean checkout of the old default must move to trunk: %+v", res)
+	}
+	if e.Git(stale, "rev-parse", "--abbrev-ref", "trunk@{upstream}") != "origin/trunk" {
+		t.Fatal("trunk must track origin/trunk")
 	}
 	if e.Git(stale, "symbolic-ref", "refs/remotes/origin/HEAD") != "refs/remotes/origin/trunk" {
 		t.Fatal("origin/HEAD not updated")
@@ -152,6 +155,42 @@ func TestSync_DefaultBranchRenamed_DetectedAndOriginHeadUpdated(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stale, ".git")); err != nil || e.Git(stale, "rev-parse", "main") == "" {
 		t.Fatal("local main must be left alone")
+	}
+}
+
+func TestSync_DefaultBranchRenamed_UnsafeCheckoutStaysAndRetries(t *testing.T) {
+	cases := []struct {
+		name    string
+		block   func(e *gitxtest.Env, dir string)
+		unblock func(e *gitxtest.Env, dir string)
+		want    syncer.FF
+	}{
+		{"dirty", func(e *gitxtest.Env, dir string) {
+			_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("edit"), 0o600)
+		},
+			func(e *gitxtest.Env, dir string) { e.Git(dir, "checkout", "-q", "--", ".") }, syncer.SkippedDirty},
+		{"local commits", func(e *gitxtest.Env, dir string) { e.Commit(dir, "mine.txt", "m", "mine") },
+			func(e *gitxtest.Env, dir string) { e.Git(dir, "reset", "-q", "--hard", "HEAD~1") }, syncer.Diverged},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := gitxtest.New(t)
+			stale := e.Clone("stale")
+			e.Git(e.Work, "branch", "-m", "main", "trunk")
+			e.Git(e.Work, "push", "-q", "origin", "trunk")
+			e.Git(e.Origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+			c.block(e, stale)
+
+			res := syncer.Sync(t.Context(), input(e, stale))
+			if res.FF != c.want || e.Git(stale, "symbolic-ref", "--short", "HEAD") != "main" {
+				t.Fatalf("res=%+v", res)
+			}
+			c.unblock(e, stale)
+			res = syncer.Sync(t.Context(), input(e, stale))
+			if !res.DefaultChanged || e.Git(stale, "symbolic-ref", "--short", "HEAD") != "trunk" {
+				t.Fatalf("retry: %+v", res)
+			}
+		})
 	}
 }
 
