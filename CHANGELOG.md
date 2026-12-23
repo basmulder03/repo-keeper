@@ -2,6 +2,11 @@
 
 All notable changes are listed here. Versions follow [SemVer](https://semver.org); `0.x` means the configuration file, CLI and UI may still change between releases (breaking changes are called out).
 
+## Unreleased
+
+### Security
+- Built with Go 1.26.12, which fixes GO-2026-7052 and the other `net/http` advisories govulncheck reports for 1.26.11.
+
 ## 0.1.0-beta.14
 
 ### Security
