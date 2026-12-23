@@ -367,3 +367,23 @@ func TestRun_HeldJob_StaysOutOfRotationUntilManualSyncWithLongerLimit(t *testing
 		t.Fatalf("manual success must put the repo back in rotation: %+v", repos[0])
 	}
 }
+
+func TestRun_TriggerBulk_KeepsJobLimit(t *testing.T) {
+	limits := make(chan time.Duration, 10)
+	r := newRig(t, 1, nil)
+	r.sc.JobTimeout, r.sc.ManualTimeout = time.Minute, 3*time.Hour
+	r.sc.Job = func(ctx context.Context, _ store.Repo) Result {
+		dl, _ := ctx.Deadline()
+		limits <- time.Until(dl)
+		return okResult(store.Repo{})
+	}
+	_ = r.s.SyncRepos(t.Context(), []store.Spec{{Path: "/a", Remote: "o", Interval: time.Hour}}, func(int) time.Time { return t0.Add(time.Hour) })
+	repos, _ := r.s.ListRepos(t.Context())
+	if err := r.sc.TriggerBulk(t.Context(), repos[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	defer r.start(t)()
+	if l := <-limits; l > time.Minute {
+		t.Fatalf("sync all got limit %v, want the job limit", l)
+	}
+}
